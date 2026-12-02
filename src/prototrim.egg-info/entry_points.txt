@@ -1,0 +1,2 @@
+[console_scripts]
+prototrim2 = prototrim2.cli:main

@@ -1,0 +1,36 @@
+[project]
+name = "prototrim"
+version = "0.1.0"
+description = "Configurable prototype-based double-masked GNN for graph and node classification"
+requires-python = ">=3.10,<3.11"
+dependencies = [
+    "torch>=2.11,<2.12",
+    "torch-geometric>=2.8,<2.9",
+    "numpy>=2.2,<2.3",
+    "scipy>=1.11",
+    "scikit-learn>=1.3",
+    "pyyaml>=6.0",
+    "networkx>=3.1",
+    "matplotlib>=3.7",
+    "tqdm>=4.65",
+]
+
+[project.scripts]
+prototrim2 = "prototrim2.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[build-system]
+requires = ["setuptools>=75.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--strict-config"]
+markers = [
+    "training: full training reproduction (explicitly invoked, slow)",
+]

@@ -1,0 +1,7 @@
+pyproject.toml
+src/prototrim.egg-info/PKG-INFO
+src/prototrim.egg-info/SOURCES.txt
+src/prototrim.egg-info/dependency_links.txt
+src/prototrim.egg-info/entry_points.txt
+src/prototrim.egg-info/requires.txt
+src/prototrim.egg-info/top_level.txt
