@@ -1,4 +1,4 @@
-"""Similarity-only score aggregation for ProtoTRIM2 (plan C7/C20).
+"""Similarity-only score aggregation for ProtoTRIM2.
 
 Three aggregators map the prototype similarity grid ``s in R^{B x C x K}`` to
 class scores ``S in R^{B x C}``:
