@@ -1,3 +1,6 @@
 Hy-Phren/
 
 **__pycache__**
+
+*.pt
+*.json

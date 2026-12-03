@@ -1,0 +1,293 @@
+dataset:
+  name: ba2motifs
+  root: data
+  ego_hops: null
+  split_seed: 0
+  simulation: null
+  ba2motifs:
+    artifact_path: data/ba2motifs/BA_2Motifs.pkl
+    artifact_sha256: 1bc52c4ea0bd650261f4a88d9906e091891827c1f0ed0663d84096285c95ad25
+model:
+  task: graph_classification
+  context_encoder:
+    type: gin
+    hidden_dim: 64
+    num_layers: 5
+    num_mlp_layers: 2
+    trainable_eps: false
+    edge_dim: null
+  rationale_encoder:
+    type: gin
+    hidden_dim: 64
+    num_layers: 5
+    num_mlp_layers: 2
+    trainable_eps: false
+    edge_dim: null
+    initialization: from_context_at_first_masked_stage
+  prototypes:
+    k_per_class: 4
+    selection:
+      strategy: encoded
+      seed: 0
+      geometry: comparison
+      algorithm: pam_build_swap
+      symmetry_atol: 1.0e-10
+      refresh_at: []
+      refresh_after_best:
+      - ff
+      barycenter_diverse: null
+    self_match: excluded_at_train
+  similarity:
+    type: cosine
+    node_ot: null
+    fgw: null
+  aggregation:
+    type: nonnegative
+  semantics_version: six_step_v1
+  structural_features:
+    enabled: false
+    features:
+    - degree
+    - clustering
+    - core_number
+  feature_selection:
+    enabled: false
+    method: hard_concrete
+    scope: instance
+    conditioning: target_context
+    apply_to: raw_node_features
+    shared_across_roles: true
+    hidden_dim: 32
+    regularization_weight: 0.0
+    instance_weight: 0.5
+    prototype_weight: 0.5
+    initialization_retention: 0.9
+    beta: 0.6666666666666666
+    gamma: -0.1
+    zeta: 1.1
+    deterministic_rule: posterior_median_nonzero
+  masking:
+    structural:
+      hidden_dim: 64
+      init_retention: 0.9
+      tau: 1.0
+optimizer:
+  type: safe_adam
+  learning_rate: 0.003
+  weight_decay: 0.0
+training:
+  seed: 2
+  epochs: 350
+  batch_size: 32
+  iterations_per_epoch: 50
+  eval_batch_size: 64
+  scheduler:
+    step_size: 50
+    gamma: 0.5
+    step_mode: before_epoch
+  device: auto
+  stages:
+  - stage_id: ff
+    instance_mask: full
+    prototype_mask: full
+    epochs: 100
+    trainable:
+      context_encoder: true
+      rationale_encoder: false
+      instance_masker: false
+      prototype_masker: false
+      feature_selector: false
+      predictor: true
+    context_encoder:
+      mode: all
+      last_n: 0
+      indices: []
+      lr_scale: 1.0
+    rationale_encoder:
+      mode: frozen
+      last_n: 0
+      indices: []
+      lr_scale: 0.0
+    context_batch_norm:
+      affine: train
+      stats: train
+    rationale_batch_norm:
+      affine: frozen
+      stats: frozen
+    objective:
+      ce_weight: 1.0
+      instance:
+        retention: null
+      prototype:
+        retention: null
+      prototype_terms: null
+    optimizer:
+      type: safe_adam
+      learning_rate: 0.003
+      weight_decay: 0.0
+      scheduler:
+        step_size: 50
+        gamma: 0.5
+        step_mode: before_epoch
+    checkpoint:
+      predictive_metric: validation_balanced_accuracy
+      selection_metric: validation_ce
+      predictive_mode: max
+      selection_mode: min
+      predictive_tolerance: 0.0
+    lr_scale:
+      context_encoder: 1.0
+      rationale_encoder: 1.0
+      instance_masker: 1.0
+      prototype_masker: 1.0
+      feature_selector: 1.0
+      predictor: 1.0
+  - stage_id: mf
+    instance_mask: learned
+    prototype_mask: full
+    epochs: 100
+    trainable:
+      context_encoder: false
+      rationale_encoder: true
+      instance_masker: true
+      prototype_masker: false
+      feature_selector: false
+      predictor: true
+    context_encoder:
+      mode: frozen
+      last_n: 0
+      indices: []
+      lr_scale: 0.0
+    rationale_encoder:
+      mode: all
+      last_n: 0
+      indices: []
+      lr_scale: 1.0
+    context_batch_norm:
+      affine: frozen
+      stats: frozen
+    rationale_batch_norm:
+      affine: train
+      stats: train
+    objective:
+      ce_weight: 1.0
+      instance:
+        retention:
+          type: probability_mass
+          weight:
+            type: constant
+            value: 0.1
+            start: null
+            end: null
+            start_epoch: null
+            end_epoch: null
+            points: []
+          target: null
+      prototype:
+        retention: null
+      prototype_terms: null
+    optimizer:
+      type: safe_adam
+      learning_rate: 0.0015
+      weight_decay: 0.0
+      scheduler:
+        step_size: 50
+        gamma: 0.5
+        step_mode: before_epoch
+    checkpoint:
+      predictive_metric: validation_balanced_accuracy
+      selection_metric: validation_ce
+      predictive_mode: max
+      selection_mode: min
+      predictive_tolerance: 0.0
+    lr_scale:
+      context_encoder: 1.0
+      rationale_encoder: 1.0
+      instance_masker: 1.0
+      prototype_masker: 1.0
+      feature_selector: 1.0
+      predictor: 1.0
+  - stage_id: mm
+    instance_mask: learned
+    prototype_mask: learned
+    epochs: 150
+    trainable:
+      context_encoder: false
+      rationale_encoder: true
+      instance_masker: true
+      prototype_masker: true
+      feature_selector: false
+      predictor: true
+    context_encoder:
+      mode: frozen
+      last_n: 0
+      indices: []
+      lr_scale: 0.0
+    rationale_encoder:
+      mode: all
+      last_n: 0
+      indices: []
+      lr_scale: 1.0
+    context_batch_norm:
+      affine: frozen
+      stats: frozen
+    rationale_batch_norm:
+      affine: train
+      stats: train
+    objective:
+      ce_weight: 1.0
+      instance:
+        retention:
+          type: probability_mass
+          weight:
+            type: constant
+            value: 0.2
+            start: null
+            end: null
+            start_epoch: null
+            end_epoch: null
+            points: []
+          target: null
+      prototype:
+        retention:
+          type: probability_mass
+          weight:
+            type: constant
+            value: 0.2
+            start: null
+            end: null
+            start_epoch: null
+            end_epoch: null
+            points: []
+          target: null
+      prototype_terms: null
+    optimizer:
+      type: safe_adam
+      learning_rate: 0.0015
+      weight_decay: 0.0
+      scheduler:
+        step_size: 50
+        gamma: 0.5
+        step_mode: before_epoch
+    checkpoint:
+      predictive_metric: validation_balanced_accuracy
+      selection_metric: validation_ce
+      predictive_mode: max
+      selection_mode: min
+      predictive_tolerance: 0.0
+    lr_scale:
+      context_encoder: 1.0
+      rationale_encoder: 1.0
+      instance_masker: 1.0
+      prototype_masker: 1.0
+      feature_selector: 1.0
+      predictor: 1.0
+schema_version: 3
+outputs:
+  root: /repo/runs/prototrim2/confirm/ba2motifs/runs
+reporting:
+  enabled: true
+run:
+  kind: prototrim
+  purpose: canonical_experiment
+  a0_diagnostics: true

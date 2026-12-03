@@ -1,0 +1,241 @@
+dataset:
+  name: spatial_niche_v4_clean
+  root: data
+  ego_hops: 2
+  split_seed: 0
+  simulation: null
+  split_policy: section_heldout
+  simulation_v4:
+    seed: 1
+    num_sections: 64
+    n_side: 24
+    spot_pitch_um: 100.0
+    num_domains: 3
+    targets_per_scenario: 3
+    min_target_distance: 5
+    packing_attempts: 40
+    num_genes: 256
+    program_genes_per_group: 24
+    housekeeping_genes: 16
+    program_log_fold_change: 3.2
+    gene_abundance_log_sd: 0.25
+    housekeeping_baseline_log_offset: 0.2
+    background_baseline_log_offset: -0.4
+    count_dispersion: 50.0
+    dispersion_log_sd: 0.0
+    library_size_median: 9720
+    library_size_log_sd: 0.35
+    normalization_target: 10000.0
+    standardize_section_features: true
+model:
+  task: node_classification
+  context_encoder:
+    type: gin
+    hidden_dim: 64
+    num_layers: 3
+    num_mlp_layers: 2
+    trainable_eps: false
+    edge_dim: null
+  rationale_encoder:
+    type: gin
+    hidden_dim: 64
+    num_layers: 3
+    num_mlp_layers: 2
+    trainable_eps: false
+    edge_dim: null
+    initialization: from_context_at_first_masked_stage
+  prototypes:
+    k_per_class: 4
+    selection:
+      strategy: random
+      seed: 0
+      geometry: comparison
+      algorithm: pam_build_swap
+      symmetry_atol: 1.0e-10
+      refresh_at: []
+      refresh_after_best: []
+      barycenter_diverse: null
+    self_match: excluded_at_train
+  similarity:
+    type: cosine
+    node_ot: null
+    fgw: null
+  aggregation:
+    type: nonnegative
+  semantics_version: six_step_v1
+  structural_features:
+    enabled: false
+    features:
+    - degree
+    - clustering
+    - core_number
+  feature_selection:
+    enabled: true
+    method: hard_concrete
+    scope: instance
+    conditioning: target_context
+    apply_to: raw_node_features
+    shared_across_roles: true
+    hidden_dim: 32
+    regularization_weight: 0.1
+    instance_weight: 0.5
+    prototype_weight: 0.5
+    initialization_retention: 0.9
+    beta: 0.6666666666666666
+    gamma: -0.1
+    zeta: 1.1
+    deterministic_rule: posterior_median_nonzero
+  masking:
+    structural:
+      hidden_dim: 64
+      init_retention: 0.9
+      tau: 1.0
+optimizer:
+  type: safe_adam
+  learning_rate: 0.01
+  weight_decay: 0.0
+training:
+  seed: 2
+  epochs: 80
+  batch_size: 32
+  iterations_per_epoch: 20
+  eval_batch_size: 64
+  scheduler:
+    step_size: 50
+    gamma: 0.5
+    step_mode: before_epoch
+  device: cpu
+  stages:
+  - stage_id: ff
+    instance_mask: full
+    prototype_mask: full
+    epochs: 30
+    trainable:
+      context_encoder: true
+      rationale_encoder: false
+      instance_masker: false
+      prototype_masker: false
+      feature_selector: false
+      predictor: true
+    context_encoder:
+      mode: all
+      last_n: 0
+      indices: []
+      lr_scale: 1.0
+    rationale_encoder:
+      mode: frozen
+      last_n: 0
+      indices: []
+      lr_scale: 0.0
+    context_batch_norm:
+      affine: train
+      stats: train
+    rationale_batch_norm:
+      affine: frozen
+      stats: frozen
+    objective:
+      ce_weight: 1.0
+      instance:
+        retention: null
+      prototype:
+        retention: null
+      prototype_terms: null
+    optimizer:
+      type: safe_adam
+      learning_rate: 0.01
+      weight_decay: 0.0
+      scheduler: null
+    checkpoint:
+      predictive_metric: validation_balanced_accuracy
+      selection_metric: validation_ce
+      predictive_mode: max
+      selection_mode: min
+      predictive_tolerance: 0.0
+    lr_scale:
+      context_encoder: 1.0
+      rationale_encoder: 1.0
+      instance_masker: 1.0
+      prototype_masker: 1.0
+      feature_selector: 1.0
+      predictor: 1.0
+  - stage_id: joint
+    instance_mask: learned
+    prototype_mask: learned
+    epochs: 20
+    trainable:
+      context_encoder: false
+      rationale_encoder: true
+      instance_masker: true
+      prototype_masker: true
+      feature_selector: true
+      predictor: true
+    context_encoder:
+      mode: frozen
+      last_n: 0
+      indices: []
+      lr_scale: 0.0
+    rationale_encoder:
+      mode: all
+      last_n: 0
+      indices: []
+      lr_scale: 1.0
+    context_batch_norm:
+      affine: frozen
+      stats: frozen
+    rationale_batch_norm:
+      affine: train
+      stats: train
+    objective:
+      ce_weight: 1.0
+      instance:
+        retention:
+          type: probability_mass
+          weight:
+            type: constant
+            value: 0.2
+            start: null
+            end: null
+            start_epoch: null
+            end_epoch: null
+            points: []
+          target: null
+      prototype:
+        retention:
+          type: probability_mass
+          weight:
+            type: constant
+            value: 0.2
+            start: null
+            end: null
+            start_epoch: null
+            end_epoch: null
+            points: []
+          target: null
+      prototype_terms: null
+    optimizer:
+      type: safe_adam
+      learning_rate: 0.005
+      weight_decay: 0.0
+      scheduler: null
+    checkpoint:
+      predictive_metric: validation_balanced_accuracy
+      selection_metric: validation_ce
+      predictive_mode: max
+      selection_mode: min
+      predictive_tolerance: 0.0
+    lr_scale:
+      context_encoder: 1.0
+      rationale_encoder: 1.0
+      instance_masker: 1.0
+      prototype_masker: 1.0
+      feature_selector: 1.0
+      predictor: 1.0
+schema_version: 3
+outputs:
+  root: /repo/runs/prototrim2/confirm/spatial/runs
+reporting:
+  enabled: true
+run:
+  kind: prototrim
+  purpose: canonical_experiment
+  a0_diagnostics: true
