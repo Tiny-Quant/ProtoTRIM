@@ -6,3 +6,4 @@ Hy-Phren/
 *.json
 *.pkl
 *.txt
+*.npz
