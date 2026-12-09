@@ -1,0 +1,25 @@
+{
+  "origin": "smoke_fixture",
+  "train": [
+    "ba2motifs_0000",
+    "ba2motifs_0001",
+    "ba2motifs_0002",
+    "ba2motifs_0003",
+    "ba2motifs_0500",
+    "ba2motifs_0501",
+    "ba2motifs_0502",
+    "ba2motifs_0503"
+  ],
+  "validation": [
+    "ba2motifs_0004",
+    "ba2motifs_0005",
+    "ba2motifs_0504",
+    "ba2motifs_0505"
+  ],
+  "test": [
+    "ba2motifs_0006",
+    "ba2motifs_0007",
+    "ba2motifs_0506",
+    "ba2motifs_0507"
+  ]
+}

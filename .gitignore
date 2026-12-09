@@ -8,4 +8,7 @@ Hy-Phren/
 *.txt
 *.npz
 
+# Tracked test fixtures must survive the broad artifact ignores above.
+!tests/fixtures/*.json
+
 runs/
