@@ -17,7 +17,7 @@ from prototrim2.outputs import ProtoTRIM2Run, run_id
 from prototrim2 import runner
 
 ROOT = Path(__file__).resolve().parents[1]
-CONFIG_PATH = ROOT / "references" / "ba2motifs" / "config.yaml"
+CONFIG_PATH = ROOT / "configs" / "ba2motifs.yaml"
 
 
 def _isolated_config(tmp_path: Path):

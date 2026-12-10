@@ -1,0 +1,72 @@
+# Concise BA-2Motifs experiment.
+#
+# Only non-default choices are written. Everything else resolves from the
+# dataclass defaults in src/prototrim2/config.py; the fully resolved
+# configuration is saved with every run.
+schema_version: 3
+
+dataset:
+  name: ba2motifs
+  split_seed: 0
+  ba2motifs:
+    artifact_path: data/ba2motifs/BA_2Motifs.pkl
+    artifact_sha256: 1bc52c4ea0bd650261f4a88d9906e091891827c1f0ed0663d84096285c95ad25
+
+model:
+  task: graph_classification
+  semantics_version: six_step_v1
+  context_encoder: {type: gin, hidden_dim: 64, num_layers: 5}
+  prototypes:
+    k_per_class: 4
+    selection: {strategy: encoded, refresh_after_best: [ff]}
+
+optimizer:
+  type: safe_adam
+  learning_rate: 0.003
+
+training:
+  seed: 2
+  checkpoint: {selection_metric: validation_ce, selection_mode: min}
+  stages:
+    - stage_id: ff
+      instance_mask: full
+      prototype_mask: full
+      epochs: 100
+      trainable: {context_encoder: true, predictor: true}
+      context_encoder: {mode: all}
+      context_batch_norm: {affine: train, stats: train}
+      optimizer: {learning_rate: 0.003, scheduler: {step_size: 50}}
+
+    - stage_id: mf
+      instance_mask: learned
+      prototype_mask: full
+      epochs: 100
+      trainable: {rationale_encoder: true, instance_masker: true, predictor: true}
+      rationale_encoder: {mode: all}
+      rationale_batch_norm: {affine: train, stats: train}
+      objective:
+        instance:
+          retention: {type: probability_mass, weight: {type: constant, value: 0.1}}
+      optimizer: {learning_rate: 0.0015, scheduler: {step_size: 50}}
+
+    - stage_id: mm
+      instance_mask: learned
+      prototype_mask: learned
+      epochs: 150
+      trainable:
+        rationale_encoder: true
+        instance_masker: true
+        prototype_masker: true
+        predictor: true
+      rationale_encoder: {mode: all}
+      rationale_batch_norm: {affine: train, stats: train}
+      objective:
+        instance:
+          retention: {type: probability_mass, weight: {type: constant, value: 0.2}}
+        prototype:
+          retention: {type: probability_mass, weight: {type: constant, value: 0.2}}
+      optimizer: {learning_rate: 0.0015, scheduler: {step_size: 50}}
+
+outputs: {root: runs}
+reporting: {enabled: true}
+run: {a0_diagnostics: true}

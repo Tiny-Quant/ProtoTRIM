@@ -32,5 +32,6 @@ where = ["src"]
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
 markers = [
-    "training: full training reproduction (explicitly invoked, slow)",
+    "cli: executes the installed CLI end to end",
+    "spatial: spatial node-classification integration smoke",
 ]

@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from prototrim2.config import RetentionLossConfig, ScheduleConfig
-from prototrim2.losses import (
+from prototrim2.model.losses import (
     bernoulli_kl_loss,
     build_role_loss,
     evaluate_schedule,

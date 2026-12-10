@@ -20,10 +20,10 @@ import torch
 from torch_geometric.data import Data
 
 from prototrim2.config import load_config
-from prototrim2.model_six_step import ProtoTRIM2
-from prototrim2.selection import GraphCandidate
-from prototrim2.stages import load_stage_specs, select_stage_epoch_with_status
-from prototrim2.trainer import (
+from prototrim2.model.core import ProtoTRIM2
+from prototrim2.model.selection import GraphCandidate
+from prototrim2.training.stages import load_stage_specs, select_stage_epoch_with_status
+from prototrim2.training.trainer import (
     ProtoTRIM2Trainer,
     _set_step_lr,
     _stage_scheduler,
@@ -35,7 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _config(dataset: str):
-    return load_config(ROOT / "references" / dataset / "config.yaml")
+    return load_config(ROOT / "configs" / f"{dataset}.yaml")
 
 
 @pytest.mark.parametrize("dataset", ("ba2motifs", "mutag", "spatial"))
@@ -171,7 +171,7 @@ def test_short_real_stage_controls_minibatches_and_restores_best_checkpoint(monk
 
     monkeypatch.setattr(trainer, "_train_batch", fake_train_batch)
     monkeypatch.setattr(
-        "prototrim2.trainer.evaluate_four_state_panel",
+        "prototrim2.training.trainer.evaluate_four_state_panel",
         lambda model, examples, num_classes: {"status": "stubbed"},
     )
     scores = {1: (0.70, 0.50), 2: (0.90, 0.40), 3: (0.80, 0.30)}

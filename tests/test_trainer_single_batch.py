@@ -16,11 +16,11 @@ import torch
 from torch_geometric.data import Batch, Data
 
 from prototrim2.config import load_config
-from prototrim2.model_six_step import ProtoTRIM2
-from prototrim2.optim import StateSafeAdam
-from prototrim2.selection import GraphCandidate
-from prototrim2.stages import load_stage_specs
-from prototrim2.trainer import (
+from prototrim2.model.core import ProtoTRIM2
+from prototrim2.training.optim import StateSafeAdam
+from prototrim2.model.selection import GraphCandidate
+from prototrim2.training.stages import load_stage_specs
+from prototrim2.training.trainer import (
     ProtoTRIM2Trainer,
     _build_optimizer,
     _configure_bn_mode,
@@ -83,7 +83,7 @@ def test_real_single_batch_update_matches_adam_and_freezing(
     dataset, stage_id, input_dim, num_classes
 ):
     torch.manual_seed(2048)
-    cfg = load_config(ROOT / "references" / dataset / "config.yaml")
+    cfg = load_config(ROOT / "configs" / f"{dataset}.yaml")
     stage = next(s for s in load_stage_specs(cfg) if s.stage_id == stage_id)
     assert cfg.optimizer.type == "safe_adam", "This test expects archived StateSafeAdam"
 

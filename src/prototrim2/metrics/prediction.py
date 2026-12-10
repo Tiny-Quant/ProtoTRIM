@@ -13,6 +13,33 @@ import numpy as np
 from .base import MetricValue, not_applicable
 
 
+def accuracy_from_labels(labels, predictions) -> float:
+    """``(1/N) sum_i 1(yhat_i == y_i)`` on aligned label arrays."""
+    labels = np.asarray(labels)
+    predictions = np.asarray(predictions)
+    if labels.size == 0:
+        return float("nan")
+    return float((labels == predictions).mean())
+
+
+def balanced_accuracy_from_labels(labels, predictions, num_classes: int) -> float:
+    """Mean per-class recall over classes present in the true labels.
+
+    A class with no true examples is excluded (undefined recall), never
+    counted as ``0``.  Returns ``nan`` when no class is present.
+    """
+    labels = np.asarray(labels)
+    predictions = np.asarray(predictions)
+    recalls: list[float] = []
+    for class_index in range(int(num_classes)):
+        mask = labels == class_index
+        support = int(mask.sum())
+        if support == 0:
+            continue
+        recalls.append(float((predictions[mask] == class_index).sum()) / support)
+    return float(np.mean(recalls)) if recalls else float("nan")
+
+
 def accuracy(records) -> MetricValue:
     """``(1/N) sum_i 1(yhat_i == y_i)``."""
     if not records.examples:

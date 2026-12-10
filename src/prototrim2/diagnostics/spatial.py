@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 
-from ..metrics.base import macro_mean
+from ..metrics.base import macro_mean, role_units
 
 # ---------------------------------------------------------------------------
 # Semantic specialization
@@ -166,14 +166,6 @@ def semantic_specialization(
 # ---------------------------------------------------------------------------
 
 
-def _role_records(records: Any, role: str) -> list:
-    if role == "instance":
-        return [example.instance for example in records.examples]
-    if role == "prototype":
-        return [prototype.rationale for prototype in records.prototypes]
-    raise ValueError(f"unknown role {role!r}")
-
-
 def noise_feature_rejection(
     records: Any, noise_indices: tuple[int, ...] | None, role: str
 ) -> dict[str, Any]:
@@ -194,7 +186,7 @@ def noise_feature_rejection(
             "reason": "dataset declares no noise feature indices",
             "role": role,
         }
-    role_records = _role_records(records, role)
+    role_records = role_units(records, role)
     active = [r for r in role_records if r.feature_active]
     if not active:
         return {

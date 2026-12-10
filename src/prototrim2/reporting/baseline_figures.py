@@ -18,7 +18,6 @@ import numpy as np
 from matplotlib.figure import Figure
 
 from ..metrics.macro_f1 import macro_f1_block
-from .manifest import build_reporting_manifest, write_reporting_manifest
 
 TRAINING_FIGURE = "figures/training.png"
 STAGE_PANEL_FIGURE = "figures/stage_panel.png"
@@ -196,17 +195,6 @@ def render_run_figures(run_dir: Path, out_root: Path | None = None) -> dict[str,
         "stage_panel_figure": render_stage_panel_figure(run_dir, out_root),
         "prototype_gallery": render_prototype_gallery(run_dir, out_root),
     }
-
-
-def merge_run_figures(run_dir: Path, reporting_manifest: dict[str, Any]) -> dict[str, Any]:
-    """Add the standard figure entries to the reporting manifest and rewrite it."""
-    reports = dict(reporting_manifest["reports"])
-    reports.update(render_run_figures(run_dir))
-    manifest = build_reporting_manifest(reporting_manifest["run_id"], reports)
-    write_reporting_manifest(
-        run_dir / "extras" / "reporting_manifest.json", manifest, root=run_dir
-    )
-    return manifest
 
 
 def structural_macro_f1_audit(records: Any) -> dict[str, Any]:

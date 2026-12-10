@@ -3,15 +3,15 @@ import pytest
 import torch
 from torch_geometric.data import Data
 
-from prototrim2.selection import GraphCandidate
-from prototrim2.selection_geometry import (
+from prototrim2.model.selection import GraphCandidate
+from prototrim2.model.selection_geometry import (
     DISTANCE_CACHE_VERSION,
     build_parent_distance_matrix,
     candidate_data_hash,
     tensor_state_hash,
 )
-from prototrim2.similarity.base import ComparisonView
-from prototrim2.similarity.embedding import CosineSimilarity, SquaredEuclideanSimilarity
+from prototrim2.model.similarity import ComparisonView
+from prototrim2.model.similarity import CosineSimilarity, SquaredEuclideanSimilarity
 
 
 def candidate(name, label, *, x=1.0):
@@ -128,7 +128,7 @@ def test_generic_symmetric_geometry_evaluates_unique_pairs_only():
 
 
 def test_cache_hit_and_version_change_invalidate_cache(tmp_path, monkeypatch):
-    import prototrim2.selection_geometry as geom
+    import prototrim2.model.selection_geometry as geom
 
     candidates = [candidate("a", 0), candidate("b", 0)]
     views = {"a": view([[1, 0]]), "b": view([[0, 1]])}

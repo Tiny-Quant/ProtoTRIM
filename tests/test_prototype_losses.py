@@ -1,7 +1,7 @@
 import pytest
 import torch
 
-from prototrim2.prototype_losses import (
+from prototrim2.model.losses import (
     clustering_loss,
     diversity_loss,
     nearest_wrong_class_distance,

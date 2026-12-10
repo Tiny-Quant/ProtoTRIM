@@ -3,7 +3,7 @@ import torch
 from torch import nn
 from torch_geometric.data import Batch, Data
 
-from prototrim2.encoder import (
+from prototrim2.model.encoder import (
     CanonicalGINEEncoder,
     CanonicalGINEncoder,
     CanonicalUpdateBlock,

@@ -196,9 +196,6 @@ class ProtoTRIM2Run:
         write_json_atomic(extras / "a0_mask_health.json", mask_health)
         write_json_atomic(extras / "a0_training_stability.json", training_stability)
 
-    def write_reporting_manifest(self, manifest: dict[str, Any]) -> None:
-        write_json_atomic(self.incomplete_dir / "extras" / "reporting_manifest.json", manifest)
-
     def write_manifest(self, manifest: dict[str, Any]) -> None:
         write_json_atomic(self.incomplete_dir / "run_manifest.json", manifest)
 

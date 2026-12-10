@@ -1,0 +1,67 @@
+# Concise Clean Spatial v4 experiment.
+#
+# Only non-default choices are written. Everything else resolves from the
+# dataclass defaults in src/prototrim2/config.py; the fully resolved
+# configuration is saved with every run.
+schema_version: 3
+
+dataset:
+  name: spatial_niche_v4_clean
+  ego_hops: 2              # must equal context_encoder.num_layers - 1
+  split_seed: 0
+  split_policy: section_heldout
+  simulation_v4:
+    num_sections: 64
+    targets_per_scenario: 3
+    program_log_fold_change: 3.2
+
+model:
+  task: node_classification
+  semantics_version: six_step_v1
+  context_encoder: {type: gin, hidden_dim: 64, num_layers: 3}
+  prototypes:
+    k_per_class: 4
+    selection: {strategy: random}
+  feature_selection: {enabled: true, regularization_weight: 0.1}
+
+optimizer:
+  type: safe_adam
+  learning_rate: 0.01
+
+training:
+  seed: 2
+  iterations_per_epoch: 20
+  device: cpu
+  checkpoint: {selection_metric: validation_ce, selection_mode: min}
+  stages:
+    - stage_id: ff
+      instance_mask: full
+      prototype_mask: full
+      epochs: 30
+      trainable: {context_encoder: true, predictor: true}
+      context_encoder: {mode: all}
+      context_batch_norm: {affine: train, stats: train}
+      optimizer: {learning_rate: 0.01}
+
+    - stage_id: joint
+      instance_mask: learned
+      prototype_mask: learned
+      epochs: 20
+      trainable:
+        rationale_encoder: true
+        instance_masker: true
+        prototype_masker: true
+        feature_selector: true
+        predictor: true
+      rationale_encoder: {mode: all}
+      rationale_batch_norm: {affine: train, stats: train}
+      objective:
+        instance:
+          retention: {type: probability_mass, weight: {type: constant, value: 0.2}}
+        prototype:
+          retention: {type: probability_mass, weight: {type: constant, value: 0.2}}
+      optimizer: {learning_rate: 0.005}
+
+outputs: {root: runs}
+reporting: {enabled: true}
+run: {a0_diagnostics: true}

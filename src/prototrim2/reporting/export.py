@@ -16,10 +16,14 @@ from .bundle import (
     unique_undirected_count,
     write_example_bundle,
 )
-from .coverage import select_coverage_examples
 from .manifest import build_reporting_manifest, write_reporting_manifest
 from .render import render_from_bundle
-from .selection import select_prototype_panels, select_report_examples, write_selection
+from .selection import (
+    select_coverage_examples,
+    select_prototype_panels,
+    select_report_examples,
+    write_selection,
+)
 from .spatial import build_slide_table, render_slide_overview, write_slide_nodes
 
 

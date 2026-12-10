@@ -19,8 +19,8 @@ import torch.nn.functional as F
 from torch import nn
 
 from prototrim2.config import load_config
-from prototrim2.stages import load_stage_specs
-from prototrim2.trainer import ProtoTRIM2Trainer
+from prototrim2.training.stages import load_stage_specs
+from prototrim2.training.trainer import ProtoTRIM2Trainer
 
 ROOT = Path(__file__).resolve().parents[1]
 DTYPE = torch.float64
@@ -167,7 +167,7 @@ def _trainer_with_fixed_forward(model, cfg):
     [(dataset, stage) for dataset, stages in EXPECTED.items() for stage in stages],
 )
 def test_archived_objective_matches_independent_loss_and_gradients(dataset, stage_id):
-    cfg = load_config(ROOT / "references" / dataset / "config.yaml")
+    cfg = load_config(ROOT / "configs" / f"{dataset}.yaml")
     stage = next(s for s in load_stage_specs(cfg) if s.stage_id == stage_id)
     weights = EXPECTED[dataset][stage_id]
     _check_config_weights(cfg, stage, weights)
@@ -219,13 +219,13 @@ def test_archived_objective_matches_independent_loss_and_gradients(dataset, stag
 
 def test_disabled_retention_loss_is_not_even_constructed(monkeypatch):
     """A disabled objective term is skipped, not evaluated then multiplied by zero."""
-    import prototrim2.trainer as trainer_module
+    import prototrim2.model.objective as objective_module
 
     def forbidden(*args, **kwargs):
         raise AssertionError("disabled retention loss was evaluated")
 
-    monkeypatch.setattr(trainer_module, "build_role_loss", forbidden)
-    cfg = load_config(ROOT / "references" / "ba2motifs" / "config.yaml")
+    monkeypatch.setattr(objective_module, "build_role_loss", forbidden)
+    cfg = load_config(ROOT / "configs" / "ba2motifs.yaml")
     ff = next(s for s in load_stage_specs(cfg) if s.stage_id == "ff")
     model = _FixedForwardModel(feature_selection_enabled=False, num_classes=2)
     trainer = _trainer_with_fixed_forward(model, cfg)

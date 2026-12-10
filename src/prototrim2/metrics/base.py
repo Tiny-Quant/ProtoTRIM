@@ -13,6 +13,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
+from sklearn.metrics import average_precision_score, roc_auc_score
+
 #: Sentinel distinguishing "not applicable to this run" from "value is 0".
 NOT_APPLICABLE: None = None
 
@@ -51,6 +54,41 @@ class MetricValue:
 def not_applicable(reason: str, **detail: Any) -> MetricValue:
     """An explicitly non-applicable metric, with the reason recorded."""
     return MetricValue(value=None, detail={"reason": reason, **detail})
+
+
+def role_units(records, role: str) -> list:
+    """Per-unit records for one role: instance rationales or prototype parents.
+
+    This is the single definition of the role -> record mapping.  Both the
+    metric layer and dataset-specific diagnostics consume it.
+    """
+    if role == "instance":
+        return [example.instance for example in records.examples]
+    if role == "prototype":
+        return [prototype.rationale for prototype in records.prototypes]
+    raise ValueError(f"unknown role {role!r}; expected 'instance' or 'prototype'")
+
+
+def binary_auroc(truth, scores) -> float | None:
+    """ROC-AUC of a binary truth vector, or ``None`` when it is undefined.
+
+    Undefined means: no observations, mismatched lengths, or single-class
+    truth (all positive / all negative).  It is never coerced to ``0.5``.
+    """
+    labels = np.asarray(truth, dtype=bool).reshape(-1)
+    values = np.asarray(scores, dtype=np.float64).reshape(-1)
+    if labels.size == 0 or labels.size != values.size or not labels.any() or labels.all():
+        return None
+    return float(roc_auc_score(labels, values))
+
+
+def binary_auprc(truth, scores) -> float | None:
+    """Average precision of a binary truth vector, or ``None`` when undefined."""
+    labels = np.asarray(truth, dtype=bool).reshape(-1)
+    values = np.asarray(scores, dtype=np.float64).reshape(-1)
+    if labels.size == 0 or labels.size != values.size or not labels.any() or labels.all():
+        return None
+    return float(average_precision_score(labels, values))
 
 
 def macro_mean(

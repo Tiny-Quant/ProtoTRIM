@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import resource
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -19,12 +20,12 @@ import numpy as np
 import torch
 from torch_geometric.data import Data
 
-from .a0_diagnostics import A0MaskHealthAccumulator
+from .diagnostics.a0 import A0MaskHealthAccumulator
 from .config import ProtoTRIM2Config, config_to_dict
-from .control import EncoderLinearControl, train_control
-from .datasets import DatasetBundle, load_dataset
+from .training.control import EncoderLinearControl, train_control
+from .data import DatasetBundle, load_dataset
 from .diagnostics import spatial_diagnostics
-from .diagnostics.spatial_v4_clean_witness import clean_spatial_diagnostics
+from .diagnostics.spatial_witness import clean_spatial_diagnostics
 from .evaluation import (
     evaluate_four_state_panel,
     evaluate_state,
@@ -54,9 +55,9 @@ from .records import collect_run_records, records_to_payload
 from .reporting.baseline_figures import structural_macro_f1_audit
 from .reporting.run_reporting import write_run_reporting
 from .reporting.summary import build_summary
-from .selection import GraphCandidate
-from .stages import select_stage_epoch_with_status
-from .trainer import ProtoTRIM2Trainer
+from .model.selection import GraphCandidate
+from .training.stages import select_stage_epoch_with_status
+from .training.trainer import ProtoTRIM2Trainer
 
 SPLIT_FRACTIONS = (0.70, 0.15, 0.15)
 
@@ -166,6 +167,21 @@ def _section_heldout_split(bundle: DatasetBundle, seed: int) -> dict[str, list[s
     }
 
 
+def _validate_training_classes(
+    train_candidates: list[GraphCandidate], num_classes: int, k_per_class: int
+) -> None:
+    """Every class needs enough training examples to seed its prototypes."""
+    counts = Counter(int(item.label) for item in train_candidates)
+    short = [index for index in range(num_classes) if counts[index] < k_per_class]
+    if short:
+        detail = ", ".join(f"class {index}: {counts[index]}" for index in short)
+        raise ValueError(
+            f"training split cannot seed {k_per_class} prototype(s) per class "
+            f"({detail}); add more training examples or reduce "
+            "model.prototypes.k_per_class"
+        )
+
+
 def _resolve_split(
     config: ProtoTRIM2Config,
     split: dict[str, list[str]] | None = None,
@@ -251,20 +267,6 @@ def _attach_graph_ids(candidates: list[GraphCandidate]) -> list[Data]:
     return data_list
 
 
-def _evaluate(model: ProtoTRIM2, test_data: list[Data], num_classes: int) -> dict[str, Any]:
-    """Evaluate the model on test data under the active stage state."""
-    model.eval()
-    with torch.no_grad():
-        batch = model._batchify_eval(test_data).to(model.device)
-        output = model.forward_detailed(batch, deterministic=True)
-        probabilities = output["prediction"].probabilities
-        labels = batch.y.long()
-        return {
-            **prediction_metrics(probabilities, labels, num_classes),
-            **per_class_metrics(probabilities, labels, num_classes),
-        }
-
-
 def prediction_metrics_from_records(records: Any) -> dict[str, Any]:
     """Prediction metrics from canonical records (no model involved)."""
     probabilities = torch.as_tensor(
@@ -326,6 +328,9 @@ def _run_experiment_impl(
     train_candidates = [by_id[gid] for gid in resolved_split.train]
     validation_candidates = [by_id[gid] for gid in resolved_split.validation]
     test_candidates = [by_id[gid] for gid in resolved_split.test]
+    _validate_training_classes(
+        train_candidates, num_classes, int(config.model.prototypes.k_per_class)
+    )
 
     torch.manual_seed(config.training.seed)
     np.random.seed(config.training.seed)
@@ -433,7 +438,7 @@ def _run_experiment_impl(
     )
     evaluation_seconds = time.perf_counter() - evaluation_started
     diagnostics_started = time.perf_counter()
-    diagnostics = _final_diagnostics(model, bundle, test_candidates, test_data, num_classes)
+    diagnostics = _final_diagnostics(model, bundle, test_candidates, test_data, records)
     diagnostics["dataset_specific"] = dataset_diagnostics
     diagnostics_seconds = time.perf_counter() - diagnostics_started
 
@@ -590,10 +595,19 @@ def _slide_payload(result: dict[str, Any], bundle: DatasetBundle) -> dict[str, A
     model = result["model"]
     predictions: dict[str, dict[str, Any]] = {}
     splits: dict[str, str] = {}
-    for name in ("train", "validation", "test"):
+    # Train/validation have no records; the test split reuses the canonical
+    # RunRecords traversal instead of running the model a second time.
+    for name in ("train", "validation"):
         candidates = result[f"{name}_candidates"]
         predictions.update(_deterministic_predictions(model, candidates))
         splits.update({item.graph_id: name for item in candidates})
+    for example in result["records"].examples:
+        predictions[example.graph_id] = {
+            "predicted_label": int(example.predicted_label),
+            "true_label": int(example.true_label),
+            "correct": bool(example.correct),
+        }
+    splits.update({item.graph_id: "test" for item in result["test_candidates"]})
     return {
         "global_nodes": bundle.global_nodes,
         "predictions": predictions,
@@ -608,7 +622,7 @@ def _final_diagnostics(
     bundle: DatasetBundle,
     test_candidates: list[GraphCandidate],
     test_data: list[Data],
-    num_classes: int,
+    records: Any,
 ) -> dict[str, Any]:
     """Canonical rationale and prototype diagnostics at the final checkpoint."""
     diagnostics: dict[str, Any] = {}
@@ -617,7 +631,7 @@ def _final_diagnostics(
     except Exception as exc:  # a diagnostic must never invalidate a trained model
         diagnostics["rationale"] = {"status": "unavailable", "reason": str(exc)}
     try:
-        diagnostics["prototypes"] = prototype_report(model, bundle, test_data)
+        diagnostics["prototypes"] = prototype_report(model, bundle, records)
     except Exception as exc:
         diagnostics["prototypes"] = {"status": "unavailable", "reason": str(exc)}
     return diagnostics
@@ -870,6 +884,11 @@ def run_and_save(
                 niches=dataset_niches(bundle),
                 slide=_slide_payload(result, bundle),
                 reporting_source="train",
+                clean_spatial=(
+                    result["diagnostics"].get("dataset_specific", {}).get(
+                        "clean_relation_recovery"
+                    )
+                ),
             )
         except Exception as exc:
             run.record_failure(f"reporting failed: {exc}")
@@ -988,17 +1007,6 @@ def run_and_save(
 
     final_dir = run.finalize(manifest, summary)
     return final_dir
-
-
-def _diagnostic_summary(section: dict[str, Any] | None) -> dict[str, Any]:
-    """Keep summary.json inspectable; full arrays stay under extras/."""
-    if not section:
-        return {"status": "unavailable", "reason": "not computed"}
-    if section.get("status") == "unavailable":
-        return section
-    return {
-        key: value for key, value in section.items() if not isinstance(value, (list, dict))
-    } | {"detail": "extras/diagnostics.json"}
 
 
 def _dataset_metadata(bundle: DatasetBundle, split: SplitSpec) -> dict[str, Any]:

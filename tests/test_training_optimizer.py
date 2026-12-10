@@ -2,7 +2,7 @@
 import pytest
 import torch
 
-from prototrim2.optim import OptimizerStateError, StateSafeAdam
+from prototrim2.training.optim import OptimizerStateError, StateSafeAdam
 
 
 def _reference_adam_step(theta, grad, m, v, step, *, lr, weight_decay=0.0,

@@ -22,11 +22,14 @@ from typing import Any
 from ..provenance import source_identity, tracked_source_sha256
 from ..records import RunRecords
 from .baseline_figures import render_run_figures
-from .evidence import SPATIAL_DATASET, best_worst_plan, instance_rows, summarize_cells
-from .evidence_figures import (
+from .evidence import (
+    SPATIAL_DATASET,
+    best_worst_plan,
+    instance_rows,
     render_comparison,
     render_gene_selection,
     render_gt_overlay,
+    summarize_cells,
 )
 from .export import export_reporting_artifacts
 from .manifest import build_reporting_manifest, write_reporting_manifest
@@ -63,6 +66,7 @@ def write_run_reporting(
     niches: tuple[str, ...] | None,
     slide: dict[str, Any] | None,
     reporting_source: str,
+    clean_spatial: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if reporting_source not in REPORTING_SOURCES:
         raise ValueError(f"unknown reporting source: {reporting_source}")
@@ -124,9 +128,13 @@ def write_run_reporting(
     reports["comparison"] = render_comparison(root, records, bundle, selected)
 
     if spatial:
-        from ..diagnostics.spatial_v4_clean_witness import clean_spatial_diagnostics
+        from ..diagnostics.spatial_witness import clean_spatial_diagnostics
 
-        clean = clean_spatial_diagnostics(records, bundle)
+        clean = (
+            clean_spatial
+            if clean_spatial is not None
+            else clean_spatial_diagnostics(records, bundle)
+        )
         _json_write(root / "extras" / "spatial_clean_diagnostics.json", clean)
         reports["gene_selection"] = render_gene_selection(root, clean)
     else:

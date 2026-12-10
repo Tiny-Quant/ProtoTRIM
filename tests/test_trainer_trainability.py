@@ -14,13 +14,13 @@ import torch
 from torch import nn
 
 from prototrim2.config import TRAINABLE_GROUPS, load_config
-from prototrim2.model_six_step import ProtoTRIM2
-from prototrim2.stages import (
+from prototrim2.model.core import ProtoTRIM2
+from prototrim2.training.stages import (
     BatchNormMode,
     EncoderTrainability,
     load_stage_specs,
 )
-from prototrim2.trainer import _configure_bn_mode, _configure_trainability
+from prototrim2.training.trainer import _configure_bn_mode, _configure_trainability
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -54,7 +54,7 @@ MODEL_DIMENSIONS = {
 
 
 def _make_model(dataset: str):
-    cfg = load_config(ROOT / "references" / dataset / "config.yaml")
+    cfg = load_config(ROOT / "configs" / f"{dataset}.yaml")
     input_dim, edge_dim, num_classes = MODEL_DIMENSIONS[dataset]
     model = ProtoTRIM2(
         input_dim=input_dim,

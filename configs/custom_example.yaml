@@ -1,0 +1,44 @@
+# Custom dataset example.
+#
+# 1. Prepare the dataset:
+#      uv run python scripts/import_data.py graph \
+#        --input graphs.pt --output data/my_graphs --trusted
+# 2. Point dataset.custom.artifact_path at the output directory.
+# 3. Run:
+#      uv run prototrim2 run --config configs/custom_example.yaml
+#
+# For spatial node-classification data use scripts/import_data.py spatial and
+# switch model.task to node_classification with dataset.ego_hops set.
+schema_version: 3
+
+dataset:
+  name: custom
+  custom: {artifact_path: data/my_graphs}
+
+model:
+  task: graph_classification
+  semantics_version: six_step_v1
+  context_encoder: {type: gin, hidden_dim: 16, num_layers: 2}
+  prototypes:
+    k_per_class: 2
+    selection: {strategy: random}
+
+optimizer: {type: safe_adam, learning_rate: 0.01}
+
+training:
+  seed: 0
+  iterations_per_epoch: 1
+  batch_size: 8
+  eval_batch_size: 8
+  stages:
+    - stage_id: ff
+      instance_mask: full
+      prototype_mask: full
+      epochs: 1
+      trainable: {context_encoder: true, predictor: true}
+      context_encoder: {mode: all}
+      context_batch_norm: {affine: train, stats: train}
+
+outputs: {root: runs}
+reporting: {enabled: false}
+run: {purpose: compute_smoke}

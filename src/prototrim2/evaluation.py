@@ -7,15 +7,16 @@ from typing import Any
 import numpy as np
 import torch
 from sklearn.metrics import (
-    accuracy_score,
-    average_precision_score,
-    balanced_accuracy_score,
     confusion_matrix,
     precision_recall_fscore_support,
     roc_auc_score,
 )
 from torch import Tensor
 from torch.nn import functional as F
+
+from .metrics.base import binary_auprc, binary_auroc
+from .metrics.prediction import accuracy_from_labels, balanced_accuracy_from_labels
+from .records import collapse_arc_truth, role_unique_edges
 
 
 def per_class_metrics(probabilities: Tensor, labels: Tensor, num_classes: int) -> dict[str, Any]:
@@ -48,8 +49,8 @@ def prediction_metrics(
     scores = probabilities.clamp_min(1e-12).log()
 
     ce = float(F.nll_loss(scores, labels).detach())
-    accuracy = float(accuracy_score(truth, predictions))
-    balanced = float(balanced_accuracy_score(truth, predictions))
+    accuracy = accuracy_from_labels(truth, predictions)
+    balanced = balanced_accuracy_from_labels(truth, predictions, int(num_classes))
 
     roc = float("nan")
     unique = np.unique(truth)
@@ -68,11 +69,6 @@ def prediction_metrics(
         "roc_auc": roc,
         "ce": ce,
     }
-
-
-def _edge_retention(b: Tensor, valid_e: Tensor) -> Tensor:
-    """Per-graph selected-edge fraction ``|E_R| / |E|``."""
-    return (b * valid_e).sum(dim=-1) / valid_e.sum(dim=-1).clamp_min(1)
 
 
 def feature_mask_diagnostics(mask_outputs: dict[str, Any]) -> dict[str, Any]:
@@ -258,34 +254,12 @@ def evaluate_four_state_panel(
 # ---------------------------------------------------------------------------
 
 
-def _role_unique_edge_arrays(
-    output: dict[str, Any], graph_index: int
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Unique-edge probabilities, hard decisions and arc->uid map for one example."""
-    topology = output["topo"]
-    count = int(topology.uid_counts[graph_index])
-    probabilities = output["p"][graph_index, :count].detach().cpu().numpy()
-    hard = output["b"][graph_index, :count].detach().cpu().numpy().astype(bool)
-    positions = torch.nonzero(topology.arc_graph == graph_index, as_tuple=False).flatten()
-    arc_uid = topology.arc_uid[positions].detach().cpu().numpy().astype(np.int64)
-    return probabilities, hard, arc_uid
-
-
-def _unique_edge_truth(edge_truth: np.ndarray, arc_uid: np.ndarray, count: int) -> np.ndarray:
-    """Collapse per-arc ground truth onto unique undirected edges."""
-    unique = np.zeros(count, dtype=bool)
-    for position, uid in enumerate(arc_uid):
-        if edge_truth[position]:
-            unique[uid] = True
-    return unique
-
-
 def _binary_scores(truth: np.ndarray, scores: np.ndarray) -> dict[str, float]:
-    if truth.size == 0 or truth.all() or not truth.any():
-        return {"edge_auroc": float("nan"), "edge_auprc": float("nan")}
+    auroc = binary_auroc(truth, scores)
+    auprc = binary_auprc(truth, scores)
     return {
-        "edge_auroc": float(roc_auc_score(truth, scores)),
-        "edge_auprc": float(average_precision_score(truth, scores)),
+        "edge_auroc": float("nan") if auroc is None else auroc,
+        "edge_auprc": float("nan") if auprc is None else auprc,
     }
 
 
@@ -403,11 +377,11 @@ def rationale_report(
         records: list[dict[str, Any]] = []
         for index, graph_id in enumerate(graph_ids):
             truth_record = bundle.truth.get(graph_id)
-            if truth_record is None:
+            if truth_record is None or truth_record.get("edge_truth") is None:
                 continue
-            probabilities, hard, arc_uid = _role_unique_edge_arrays(output, index)
+            probabilities, hard, arc_uid = role_unique_edges(output, index)
             count = probabilities.shape[0]
-            truth = _unique_edge_truth(truth_record["edge_truth"], arc_uid, count)
+            truth = collapse_arc_truth(truth_record["edge_truth"], arc_uid, count)
             record: dict[str, Any] = {
                 "graph_id": graph_id,
                 "stratum": bundle.strata.get(graph_id, "unknown"),
@@ -524,17 +498,20 @@ def _normalized_mutual_information(rows: list[tuple[Any, Any]]) -> float:
 
 
 def _prototype_rationale_sets(
-    model: Any, detailed: dict[str, Any]
+    model: Any, records: Any
 ) -> dict[int, set[tuple[int, int]]]:
     """Global-id edge set of each prototype slot's deterministic rationale."""
-    output = detailed["mask_outputs"]["prototype"]
-    if not output.get("active"):
+    if not records.prototypes:
         return {}
     sets: dict[int, set[tuple[int, int]]] = {}
-    for slot_index, slot in enumerate(model.bank.slots):
-        parent = slot.parent
+    for slot_index, record in enumerate(records.prototypes):
+        rationale = record.rationale
+        if not rationale.structural_active:
+            return {}
+        parent = model.bank.slots[slot_index].parent
         globals_ = getattr(parent, "global_node_ids", None)
-        _, hard, arc_uid = _role_unique_edge_arrays(output, slot_index)
+        hard = np.asarray(rationale.edge_hard)
+        arc_uid = np.asarray(rationale.arc_uid)
         arcs = parent.edge_index.detach().cpu().numpy()
         selected: set[tuple[int, int]] = set()
         for position, uid in enumerate(arc_uid):
@@ -548,27 +525,25 @@ def _prototype_rationale_sets(
     return sets
 
 
-def prototype_report(model: Any, bundle: Any, test_data: list[Any]) -> dict[str, Any]:
-    """Prototype usage, specialization and redundancy at the final checkpoint."""
+def prototype_report(model: Any, bundle: Any, records: Any) -> dict[str, Any]:
+    """Prototype usage, specialization and redundancy at the final checkpoint.
+
+    Consumes the canonical ``RunRecords`` traversal instead of running the
+    model again: the records already hold the same deterministic forward's
+    attributions, similarities, class scores, predictions and readouts.
+    """
     if model.bank is None:
         return {"status": "unavailable", "reason": "no prototype bank"}
-    stage = getattr(model, "_active_stage", None)
-    state = (stage.instance_mask, stage.prototype_mask) if stage is not None else ("full", "full")
-    model.eval()
-    with torch.no_grad():
-        batch = model._batchify_eval(test_data).to(model.device)
-        detailed = model.forward_detailed(batch, state=state, deterministic=True)
-
-    prediction = detailed["prediction"]
-    attribution = prediction.attribution.detach().cpu()  # [B, C, K]
-    similarities = detailed["similarities"].detach().cpu()  # [B, C, K]
-    scores = prediction.class_scores.detach().cpu()
-    labels = batch.y.long().cpu()
-    predicted = prediction.probabilities.detach().cpu().argmax(dim=-1)
+    state = records.state
+    attribution = np.stack([example.attribution for example in records.examples])
+    similarities = np.stack([example.similarities for example in records.examples])
+    scores = np.stack([example.class_scores for example in records.examples])
+    labels = records.labels
+    predicted = records.predictions
 
     num_examples, num_classes, k_per_class = similarities.shape
     slots = list(model.bank.slots)
-    graph_ids = [str(getattr(item, "graph_id", "")) for item in test_data]
+    graph_ids = [example.graph_id for example in records.examples]
 
     usage = np.zeros(num_classes * k_per_class, dtype=np.int64)
     assignments: list[dict[str, Any]] = []
@@ -579,7 +554,7 @@ def prototype_report(model: Any, bundle: Any, test_data: list[Any]) -> dict[str,
         slot_index = int(predicted[index]) * k_per_class + winning_k
         usage[slot_index] += 1
         true_k = int(attribution[index, true_class].argmax())
-        other = scores[index].clone()
+        other = scores[index].copy()
         other[true_class] = float("-inf")
         niche = bundle.example_metadata.get(graph_ids[index], {}).get("niche")
         assignments.append(
@@ -637,9 +612,9 @@ def prototype_report(model: Any, bundle: Any, test_data: list[Any]) -> dict[str,
         "assignments": assignments,
     }
     # Within-class prototype redundancy in embedding space.
-    from .similarity.embedding import task_readout
-
-    prototype_embeddings = task_readout(detailed["prototype_view"], model.task).detach().cpu()
+    prototype_embeddings = torch.as_tensor(
+        np.stack([prototype.readout for prototype in records.prototypes])
+    )
     normalized = torch.nn.functional.normalize(prototype_embeddings, dim=-1)
     redundancy: dict[str, float] = {}
     for class_index in range(num_classes):
@@ -654,7 +629,7 @@ def prototype_report(model: Any, bundle: Any, test_data: list[Any]) -> dict[str,
     report["within_class_prototype_similarity"] = redundancy
 
     # Rationale overlap between prototype slots, on global ids when available.
-    rationale_sets = _prototype_rationale_sets(model, detailed)
+    rationale_sets = _prototype_rationale_sets(model, records)
     if rationale_sets:
         overlaps: dict[str, float] = {}
         for class_index in range(num_classes):
@@ -691,18 +666,3 @@ def prototype_report(model: Any, bundle: Any, test_data: list[Any]) -> dict[str,
             "nmi_per_class": per_class_nmi,
         }
     return report
-
-
-def aggregate_fold_metrics(fold_metrics: list[dict[str, float]]) -> dict[str, float]:
-    """Aggregate per-fold metrics into mean/SD."""
-    keys = ["accuracy", "balanced_accuracy", "roc_auc", "ce"]
-    result: dict[str, Any] = {}
-    for key in keys:
-        values = np.asarray([float(m[key]) for m in fold_metrics if m[key] == m[key]])
-        if values.size == 0:
-            result[f"{key}_mean"] = float("nan")
-            result[f"{key}_sd"] = float("nan")
-            continue
-        result[f"{key}_mean"] = float(values.mean())
-        result[f"{key}_sd"] = float(values.std(ddof=1)) if values.size > 1 else 0.0
-    return result

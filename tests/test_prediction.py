@@ -4,7 +4,7 @@ import pytest
 import torch
 from torch.nn import functional as F
 
-from prototrim2.prediction import (
+from prototrim2.model.aggregation import (
     AGGREGATORS,
     MeanAggregator,
     LearnedNonnegativeLinearPredictor,

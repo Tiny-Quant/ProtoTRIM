@@ -8,7 +8,7 @@ is what makes each metric hand-reconstructable from synthetic records.
 from __future__ import annotations
 
 from .base import MetricValue, macro_mean, not_applicable, sample_std
-from .motif import (
+from .rationale import (
     example_motif_auc,
     motif_auc,
     motif_auc_pooled,
@@ -24,7 +24,7 @@ from .prototypes import (
     unused_slots,
     usage_histogram,
 )
-from .retention import (
+from .rationale import (
     expected_structural_retention,
     feature_retention,
     structural_retention,
@@ -35,7 +35,6 @@ from .run import (
     build_metrics_payload,
     generic_diagnostics,
     headline_metrics,
-    headline_scalars,
 )
 from .truth import (
     dataset_diagnostics_supported,
@@ -61,7 +60,6 @@ __all__ = [
     "generic_diagnostics",
     "has_edge_truth",
     "headline_metrics",
-    "headline_scalars",
     "macro_mean",
     "motif_auc",
     "motif_auc_pooled",

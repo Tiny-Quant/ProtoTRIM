@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from torch_geometric.data import Data
 
-from prototrim2.selection import (
+from prototrim2.model.selection import (
     GraphCandidate,
     PrototypeSelector,
     bank_to_json,

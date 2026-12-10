@@ -3,7 +3,7 @@ import math
 import pytest
 import torch
 
-from prototrim2.feature_selection import ConditionalFeatureSelector
+from prototrim2.model.features import ConditionalFeatureSelector
 
 
 def make_selector(*, input_dim=2, num_features=3, init_retention=0.9):

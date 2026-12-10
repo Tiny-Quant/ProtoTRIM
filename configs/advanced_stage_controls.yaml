@@ -1,0 +1,78 @@
+# Advanced stage controls (optional).
+#
+# Ordinary experiments do not need any of this. It demonstrates controls that
+# remain available for research use:
+#   * partial encoder unfreezing (last_n / explicit layer indices, lr_scale),
+#   * per-group learning-rate scales,
+#   * warmup and gradient clipping,
+#   * scheduled retention and prototype terms,
+#   * a stage-local checkpoint policy and scheduler override.
+schema_version: 3
+
+dataset:
+  name: mutag
+  split_seed: 0
+  content_sha256: 0915a62883a5191b488f1a4e58e76850107364880e0ef167f946c4ef03ef9edf
+
+model:
+  task: graph_classification
+  semantics_version: six_step_v1
+  context_encoder: {type: gin, hidden_dim: 64, num_layers: 5}
+  prototypes:
+    k_per_class: 4
+    selection:
+      strategy: updated
+      refresh_at: [{stage: mf, epoch: 1}]
+
+optimizer:
+  type: safe_adam
+  learning_rate: 0.01
+  warmup_epochs: 5
+  warmup_stages: [mf]
+  grad_clip_norm: 5.0
+
+training:
+  seed: 0
+  checkpoint: {selection_metric: validation_ce, selection_mode: min}
+  stages:
+    - stage_id: ff
+      instance_mask: full
+      prototype_mask: full
+      epochs: 10
+      trainable: {context_encoder: true, predictor: true}
+      context_encoder: {mode: last_n, last_n: 2, lr_scale: 0.5}
+      context_batch_norm: {affine: train, stats: train}
+      optimizer: {learning_rate: 0.01}
+
+    - stage_id: mf
+      instance_mask: learned
+      prototype_mask: full
+      epochs: 10
+      trainable: {rationale_encoder: true, instance_masker: true, predictor: true}
+      rationale_encoder: {mode: indices, indices: [0, 2]}
+      lr_scale: {instance_masker: 0.5}
+      objective:
+        instance:
+          retention:
+            type: bernoulli_kl
+            weight:
+              type: linear
+              start: 0.0
+              end: 0.2
+              start_epoch: 1
+              end_epoch: 10
+            target: {type: constant, value: 0.8}
+        prototype_terms:
+          clustering: {weight: {type: constant, value: 0.1}}
+          separation: {weight: {type: constant, value: 0.1}, margin: 0.5}
+          diversity: {weight: {type: constant, value: 0.05}, s_max: 0.8}
+      checkpoint:
+        predictive_metric: validation_balanced_accuracy
+        selection_metric: validation_ce
+        predictive_mode: max
+        selection_mode: min
+      optimizer: {learning_rate: 0.005, scheduler: {step_size: 5, gamma: 0.5}}
+
+outputs: {root: runs}
+reporting: {enabled: false}
+run: {purpose: compute_smoke}

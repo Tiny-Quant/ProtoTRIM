@@ -4,7 +4,7 @@ from dataclasses import FrozenInstanceError
 import pytest
 import torch
 
-from prototrim2.similarity.base import (
+from prototrim2.model.similarity import (
     ComparisonView,
     PairDistanceMixin,
     Similarity,

@@ -8,7 +8,7 @@ loudly.  Phase 1 configs remain loadable as a single FF stage.
 from __future__ import annotations
 
 import math
-from dataclasses import MISSING, dataclass, field
+from dataclasses import MISSING, dataclass, field, replace
 from pathlib import Path
 from typing import Any, get_type_hints
 
@@ -29,15 +29,19 @@ DATASET_TASKS = {
     "synthetic_smoke": "graph_classification",
     "synthetic_smoke_node": "node_classification",
 }
-DATASET_NAMES = tuple(DATASET_TASKS)
+DATASET_NAMES = tuple(DATASET_TASKS) + ("custom",)
 SYNTHETIC_DATASET_NAMES = ("synthetic_smoke", "synthetic_smoke_node")
 
 ENCODER_TYPES = ("gin", "gine")
 FEATURE_SELECTION_METHODS = ("hard_concrete",)
 FEATURE_SELECTION_SCOPES = ("instance",)
 FEATURE_CONDITIONING_TYPES = ("target_context",)
-PROTOTYPE_SELECTION_STRATEGIES = ("random", "encoded", "updated", "barycenter_diverse")
+PROTOTYPE_SELECTION_STRATEGIES = ("random", "encoded", "updated")
 SIMILARITY_TYPES = ("cosine", "sqeuclidean", "node_ot", "fgw")
+#: Geometries with a working implementation.  The remaining declared types are
+#: retained for future development but must be rejected at configuration time,
+#: not later during model construction.
+IMPLEMENTED_SIMILARITY_TYPES = ("cosine", "sqeuclidean")
 NODE_OT_MODES = ("balanced", "unbalanced")
 AGGREGATION_TYPES = ("mean", "nonnegative", "normalized")
 MASK_STATES = ("full", "learned")
@@ -145,33 +149,6 @@ class RefreshEventConfig:
 
 
 @dataclass(frozen=True)
-class BarycenterDiverseConfig:
-    """Experimental fixed-support barycenter optimization and diversity rule."""
-
-    lambda_b_grid: tuple[float, ...] = (0.25, 0.5, 1.0)
-    bank_lambda_b: float = 0.5
-    optimization_steps: int = 5
-    learning_rate: float = 0.05
-    pair_batch_size: int = 64
-
-    def __post_init__(self) -> None:
-        if not self.lambda_b_grid:
-            raise ValueError("barycenter_diverse.lambda_b_grid must not be empty")
-        if len(set(self.lambda_b_grid)) != len(self.lambda_b_grid):
-            raise ValueError("barycenter_diverse.lambda_b_grid values must be unique")
-        if any(value < 0 for value in self.lambda_b_grid):
-            raise ValueError("barycenter_diverse.lambda_b_grid values must be non-negative")
-        if self.bank_lambda_b not in self.lambda_b_grid:
-            raise ValueError("barycenter_diverse.bank_lambda_b must be present in lambda_b_grid")
-        if self.optimization_steps < 1:
-            raise ValueError("barycenter_diverse.optimization_steps must be >= 1")
-        if self.learning_rate <= 0:
-            raise ValueError("barycenter_diverse.learning_rate must be positive")
-        if self.pair_batch_size < 1:
-            raise ValueError("barycenter_diverse.pair_batch_size must be >= 1")
-
-
-@dataclass(frozen=True)
 class PrototypeSelectionConfig:
     """Prototype parent selection (plan C12/C13/C14).
 
@@ -187,37 +164,17 @@ class PrototypeSelectionConfig:
     symmetry_atol: float = 1e-10
     refresh_at: tuple[RefreshEventConfig, ...] = ()
     refresh_after_best: tuple[str, ...] = ()
-    barycenter_diverse: BarycenterDiverseConfig | None = None
 
     def __post_init__(self) -> None:
         if self.strategy not in PROTOTYPE_SELECTION_STRATEGIES:
             raise ValueError(
                 f"model.prototypes.selection.strategy must be 'random', 'encoded', "
-                f"'updated', or 'barycenter_diverse', got {self.strategy!r}"
+                f"or 'updated', got {self.strategy!r}"
             )
         if self.geometry != "comparison":
             raise ValueError("model.prototypes.selection.geometry must be 'comparison'")
-        if self.strategy == "barycenter_diverse":
-            if self.algorithm != "barycenter_diverse_v1":
-                raise ValueError("barycenter_diverse requires algorithm='barycenter_diverse_v1'")
-            if self.barycenter_diverse is None:
-                raise ValueError(
-                    "barycenter_diverse requires explicit barycenter_diverse configuration"
-                )
-            if len(self.refresh_at) != 1:
-                raise ValueError(
-                    "barycenter_diverse compute smokes require exactly one explicit "
-                    "update event in refresh_at"
-                )
-        else:
-            if self.algorithm != "pam_build_swap":
-                raise ValueError(
-                    "canonical selection strategies require algorithm='pam_build_swap'"
-                )
-            if self.barycenter_diverse is not None:
-                raise ValueError(
-                    "barycenter_diverse config is only valid with strategy='barycenter_diverse'"
-                )
+        if self.algorithm != "pam_build_swap":
+            raise ValueError("model.prototypes.selection.algorithm must be 'pam_build_swap'")
         if self.symmetry_atol < 0:
             raise ValueError("model.prototypes.selection.symmetry_atol must be non-negative")
         refresh_count = len(self.refresh_at) + len(self.refresh_after_best)
@@ -351,6 +308,12 @@ class SimilarityConfig:
         if self.type not in SIMILARITY_TYPES:
             raise ValueError(
                 f"model.similarity.type must be one of {SIMILARITY_TYPES}, got {self.type!r}"
+            )
+        if self.type not in IMPLEMENTED_SIMILARITY_TYPES:
+            raise ValueError(
+                f"model.similarity.type={self.type!r} is declared but no similarity "
+                f"geometry implements it; implemented types are "
+                f"{IMPLEMENTED_SIMILARITY_TYPES}"
             )
         if self.type == "node_ot" and self.node_ot is None:
             raise ValueError("model.similarity.node_ot is required for type='node_ot'")
@@ -652,8 +615,8 @@ class ModelConfig:
     context_encoder: EncoderConfig
     rationale_encoder: RationaleEncoderConfig
     prototypes: PrototypesConfig
-    similarity: SimilarityConfig
-    aggregation: AggregationConfig
+    similarity: SimilarityConfig = field(default_factory=SimilarityConfig)
+    aggregation: AggregationConfig = field(default_factory=AggregationConfig)
     semantics_version: str = "six_step_v1"
     structural_features: StructuralFeaturesConfig = field(default_factory=StructuralFeaturesConfig)
     feature_selection: FeatureSelectionConfig = field(default_factory=FeatureSelectionConfig)
@@ -739,14 +702,16 @@ class SchedulerConfig:
 
 @dataclass(frozen=True)
 class StageOptimizerConfig:
-    type: str = "adam"
+    #: Optional stage override of the global optimizer type.  The optimizer
+    #: class is chosen globally; a stage may only repeat the same value.
+    type: str | None = None
     learning_rate: float | None = None
     weight_decay: float | None = None
     scheduler: SchedulerConfig | None = None
 
     def __post_init__(self) -> None:
-        if self.type not in OPTIMIZER_TYPES:
-            raise ValueError("stage optimizer.type must be 'adam'")
+        if self.type is not None and self.type not in OPTIMIZER_TYPES:
+            raise ValueError(f"stage optimizer.type must be one of {OPTIMIZER_TYPES}")
         if self.learning_rate is not None and self.learning_rate <= 0:
             raise ValueError("stage optimizer.learning_rate must be positive if given")
         if self.weight_decay is not None and self.weight_decay < 0:
@@ -849,14 +814,15 @@ class StageConfig:
     instance_mask: str
     prototype_mask: str
     epochs: int
-    trainable: StageTrainableConfig
-    context_encoder: EncoderTrainabilityConfig
-    rationale_encoder: EncoderTrainabilityConfig
-    context_batch_norm: BatchNormConfig
-    rationale_batch_norm: BatchNormConfig
-    objective: LossConfig
-    optimizer: StageOptimizerConfig
-    checkpoint: CheckpointConfig
+    trainable: StageTrainableConfig = field(default_factory=StageTrainableConfig)
+    context_encoder: EncoderTrainabilityConfig = field(default_factory=EncoderTrainabilityConfig)
+    rationale_encoder: EncoderTrainabilityConfig = field(default_factory=EncoderTrainabilityConfig)
+    context_batch_norm: BatchNormConfig = field(default_factory=BatchNormConfig)
+    rationale_batch_norm: BatchNormConfig = field(default_factory=BatchNormConfig)
+    objective: LossConfig = field(default_factory=LossConfig)
+    optimizer: StageOptimizerConfig = field(default_factory=StageOptimizerConfig)
+    #: ``None`` inherits ``training.checkpoint``; resolved before validation.
+    checkpoint: CheckpointConfig | None = None
     lr_scale: StageLRScaleConfig = field(default_factory=StageLRScaleConfig)
 
     def __post_init__(self) -> None:
@@ -876,6 +842,9 @@ class TrainingConfig:
     iterations_per_epoch: int = 50
     eval_batch_size: int = 64
     scheduler: SchedulerConfig = field(default_factory=SchedulerConfig)
+    #: Checkpoint-selection policy shared by every stage that does not set its
+    #: own ``checkpoint`` block.
+    checkpoint: CheckpointConfig = field(default_factory=CheckpointConfig)
     device: str = "auto"
     stages: tuple[StageConfig, ...] = ()
 
@@ -890,6 +859,17 @@ class TrainingConfig:
             raise ValueError("training.iterations_per_epoch must be >= 1")
         if self.device not in ("auto", "cpu", "cuda"):
             raise ValueError("training.device must be 'auto', 'cpu', or 'cuda'")
+        if any(stage.checkpoint is None for stage in self.stages):
+            object.__setattr__(
+                self,
+                "stages",
+                tuple(
+                    replace(stage, checkpoint=self.checkpoint)
+                    if stage.checkpoint is None
+                    else stage
+                    for stage in self.stages
+                ),
+            )
 
 
 @dataclass(frozen=True)
@@ -1081,111 +1061,28 @@ class SpatialNicheV4SimulationConfig:
 
 
 @dataclass(frozen=True)
-class SpatialNicheV1SimulationConfig:
-    """Conventional Visium-like spot counts with v0 spatial labels/witnesses."""
+class CustomDatasetConfig:
+    """A user-prepared dataset artifact.
 
-    seed: int = 1
-    num_sections: int = 6
-    n_side: int = 40
-    spot_pitch_um: float = 100.0
-    num_domains: int = 3
-    mixed_patches: int = 8
-    mixed_patch_radius_scale: float = 2.2
-    islands: int = 24
-    island_radius_scale: float = 1.35
-    island_foreign_fraction: float = 0.25
-    coherence_threshold: float = 0.75
-    targets_per_domain_niche: int = 8
-    neighbor_mixture_weight: float = 0.3
-    spot_mixture_concentration: float = 40.0
-    ambient_domain_fraction: float = 0.1
-    num_genes: int = 5000
-    marker_genes_per_domain: int = 12
-    program_genes: int = 128
-    program_count: int = 4
-    program_smoothing_steps: int = 3
-    program_loading_sd: float = 1.0
-    housekeeping_genes: int = 64
-    library_size_median: int = 9720
-    library_size_log_sd: float = 0.35
-    gene_abundance_log_sd: float = 0.7
-    marker_log_fold_change: float = 0.1
-    marker_baseline_log_offset: float = -0.3
-    program_baseline_log_offset: float = -0.2
-    housekeeping_baseline_log_offset: float = 0.8
-    background_baseline_log_offset: float = -0.5
-    program_log_effect_sd: float = 0.15
-    section_batch_log_sd: float = 0.08
-    count_dispersion: float = 50.0
-    normalization_target: float = 10000.0
+    ``artifact_path`` points at the file written by ``scripts/import_data.py``
+    (or the directory containing it) and is resolved relative to the process
+    working directory.  ``artifact_sha256``, when given, is verified before the
+    artifact is read.
+    """
 
-    @property
-    def background_genes(self) -> int:
-        return (
-            self.num_genes
-            - self.num_domains * self.marker_genes_per_domain
-            - self.program_genes
-            - self.housekeeping_genes
-        )
+    artifact_path: str
+    artifact_sha256: str | None = None
 
     def __post_init__(self) -> None:
-        if self.num_sections < 3:
-            raise ValueError("simulation_v1.num_sections must be >= 3 for section holdout")
-        if self.n_side < 8:
-            raise ValueError("simulation_v1.n_side must be >= 8")
-        if self.spot_pitch_um <= 0:
-            raise ValueError("simulation_v1.spot_pitch_um must be positive")
-        if self.num_domains < 2:
-            raise ValueError("simulation_v1.num_domains must be >= 2")
-        if self.mixed_patches < 0 or self.islands < 0:
-            raise ValueError("simulation_v1 patch/island counts must be >= 0")
-        if not 0.0 < self.island_foreign_fraction <= 1.0:
-            raise ValueError("simulation_v1.island_foreign_fraction must be in (0, 1]")
-        if not 0.0 < self.coherence_threshold <= 1.0:
-            raise ValueError("simulation_v1.coherence_threshold must be in (0, 1]")
-        if self.targets_per_domain_niche < 1:
-            raise ValueError("simulation_v1.targets_per_domain_niche must be >= 1")
-        if not 0.0 <= self.neighbor_mixture_weight < 1.0:
-            raise ValueError("simulation_v1.neighbor_mixture_weight must be in [0, 1)")
-        if self.spot_mixture_concentration <= 0:
-            raise ValueError("simulation_v1.spot_mixture_concentration must be positive")
-        if not 0.0 <= self.ambient_domain_fraction < 1.0:
-            raise ValueError("simulation_v1.ambient_domain_fraction must be in [0, 1)")
-        if self.marker_genes_per_domain < 1:
-            raise ValueError("simulation_v1.marker_genes_per_domain must be >= 1")
-        if self.program_genes < 0 or self.housekeeping_genes < 0:
-            raise ValueError("simulation_v1 program/housekeeping gene counts must be >= 0")
-        if self.program_genes == 0:
-            if self.program_count != 0:
-                raise ValueError("simulation_v1.program_count must be 0 when program_genes=0")
-        elif not 1 <= self.program_count <= self.program_genes:
-            raise ValueError("simulation_v1.program_count must be between 1 and program_genes")
-        if self.program_smoothing_steps < 0:
-            raise ValueError("simulation_v1.program_smoothing_steps must be >= 0")
-        if self.program_loading_sd < 0:
-            raise ValueError("simulation_v1.program_loading_sd must be >= 0")
-        informative = (
-            self.num_domains * self.marker_genes_per_domain
-            + self.program_genes
-            + self.housekeeping_genes
-        )
-        if self.num_genes <= informative:
-            raise ValueError(
-                "simulation_v1.num_genes must exceed domain-marker, program, and "
-                "housekeeping feature counts"
-            )
-        if self.library_size_median < 1:
-            raise ValueError("simulation_v1.library_size_median must be >= 1")
-        if self.library_size_log_sd < 0 or self.gene_abundance_log_sd < 0:
-            raise ValueError("simulation_v1 log-scale standard deviations must be >= 0")
-        if self.marker_log_fold_change < 0:
-            raise ValueError("simulation_v1.marker_log_fold_change must be >= 0")
-        if self.program_log_effect_sd < 0 or self.section_batch_log_sd < 0:
-            raise ValueError("simulation_v1 effect standard deviations must be >= 0")
-        if self.count_dispersion <= 0:
-            raise ValueError("simulation_v1.count_dispersion must be positive")
-        if self.normalization_target <= 0:
-            raise ValueError("simulation_v1.normalization_target must be positive")
+        if not str(self.artifact_path).strip():
+            raise ValueError("dataset.custom.artifact_path must be non-empty")
+        if self.artifact_sha256 is not None:
+            digest = str(self.artifact_sha256).strip().lower()
+            if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+                raise ValueError(
+                    "dataset.custom.artifact_sha256 must be a 64-character hex digest"
+                )
+            object.__setattr__(self, "artifact_sha256", digest)
 
 
 @dataclass(frozen=True)
@@ -1208,6 +1105,7 @@ class DatasetConfig:
     ba2motifs: BA2MotifsDatasetConfig | None = None
     split_policy: str = "example_stratified"
     simulation_v4: SpatialNicheV4SimulationConfig | None = None
+    custom: CustomDatasetConfig | None = None
 
     def __post_init__(self) -> None:
         if self.name not in DATASET_NAMES:
@@ -1231,6 +1129,13 @@ class DatasetConfig:
             )
         if self.ba2motifs is not None and self.name != "ba2motifs":
             raise ValueError("dataset.ba2motifs is only valid for dataset.name='ba2motifs'")
+        if self.custom is not None and self.name != "custom":
+            raise ValueError("dataset.custom is only valid for dataset.name='custom'")
+        if self.name == "custom" and self.custom is None:
+            raise ValueError(
+                "dataset.name='custom' requires dataset.custom.artifact_path "
+                "(run scripts/import_data.py first)"
+            )
         if self.name == "ba2motifs" and self.ba2motifs is None:
             raise ValueError(
                 "dataset.ba2motifs artifact provenance (artifact_path, "
@@ -1287,15 +1192,15 @@ class ProtoTRIM2Config:
         if self.schema_version != 3:
             raise ValueError("six_step_v1 requires config schema_version=3")
         for stage in self.training.stages:
-            if stage.optimizer.type != self.optimizer.type:
+            if stage.optimizer.type is not None and stage.optimizer.type != self.optimizer.type:
                 raise ValueError(
                     f"stage {stage.stage_id!r} sets optimizer.type={stage.optimizer.type!r}, "
                     f"which differs from the global optimizer.type={self.optimizer.type!r}; "
                     "stage-level optimizer type overrides are not supported (optimizer choice is global)"
                 )
         task = self.model.task
-        dataset_task = DATASET_TASKS[self.dataset.name]
-        if dataset_task != task:
+        dataset_task = DATASET_TASKS.get(self.dataset.name)
+        if dataset_task is not None and dataset_task != task:
             raise ValueError(
                 f"dataset {self.dataset.name!r} defines task {dataset_task!r} "
                 f"but model.task is {task!r}"
@@ -1324,16 +1229,6 @@ class ProtoTRIM2Config:
                 )
         elif self.dataset.ego_hops is not None:
             raise ValueError("dataset.ego_hops is only valid for node classification")
-        selection = self.model.prototypes.selection
-        if selection.strategy == "barycenter_diverse":
-            if self.run.purpose != "compute_smoke":
-                raise ValueError(
-                    "barycenter_diverse is experimental and requires run.purpose='compute_smoke'"
-                )
-            if self.model.similarity.type not in ("node_ot", "fgw"):
-                raise ValueError(
-                    "barycenter_diverse is supported only with node_ot or fgw geometry"
-                )
         self._validate_refresh_events()
         self._validate_feature_selection()
         self._validate_separation_geometry()
@@ -1344,9 +1239,9 @@ class ProtoTRIM2Config:
             if self.dataset.name in ("mutag", "ba2motifs"):
                 return
             return
-        if self.dataset.name not in ("spatial_niche_v0", "spatial_niche_v4_clean"):
+        if self.dataset.name not in ("spatial_niche_v0", "spatial_niche_v4_clean", "custom"):
             raise ValueError(
-                "feature selection is enabled only for the rooted spatial niche tasks"
+                "feature selection is enabled only for rooted node-classification datasets"
             )
         if not self.training.stages:
             raise ValueError("feature selection requires explicit training stages with an M role")
@@ -1466,6 +1361,59 @@ def load_config(path: str | Path) -> ProtoTRIM2Config:
     return resolve_config(raw)
 
 
+def _migrate_removed_options(raw: Any) -> Any:
+    """Reject removed options explicitly while tolerating their old ``null`` defaults.
+
+    ``barycenter_diverse`` was removed because no prototype selector implements
+    it.  Reference configs still spell it out as ``null``; a non-null value is a
+    hard error rather than a silent reinterpretation.
+    """
+    if not isinstance(raw, dict):
+        return raw
+    model = raw.get("model")
+    if not isinstance(model, dict):
+        return raw
+    prototypes = model.get("prototypes")
+    if not isinstance(prototypes, dict):
+        return raw
+    selection = prototypes.get("selection")
+    if not isinstance(selection, dict) or "barycenter_diverse" not in selection:
+        return raw
+    if selection["barycenter_diverse"] is not None:
+        raise ValueError(
+            "model.prototypes.selection.barycenter_diverse was removed: no prototype "
+            "selector implements it; use strategy 'random', 'encoded' or 'updated'"
+        )
+    trimmed = {key: value for key, value in selection.items() if key != "barycenter_diverse"}
+    return {
+        **raw,
+        "model": {**model, "prototypes": {**prototypes, "selection": trimmed}},
+    }
+
+
+def _expand_shared_encoder(raw: Any) -> Any:
+    """Let one ``model.context_encoder`` block configure both encoders.
+
+    The two encoders are already required to agree on every architectural
+    field (type, hidden_dim, num_layers, num_mlp_layers, trainable_eps,
+    edge_dim); only the rationale initialization is role-specific and keeps
+    its own default.  An explicit ``rationale_encoder`` block is left alone.
+    """
+    if not isinstance(raw, dict):
+        return raw
+    model_raw = raw.get("model")
+    if not isinstance(model_raw, dict):
+        return raw
+    if "rationale_encoder" in model_raw:
+        return raw
+    context = model_raw.get("context_encoder")
+    if not isinstance(context, dict):
+        return raw
+    expanded_model = dict(model_raw)
+    expanded_model["rationale_encoder"] = dict(context)
+    return {**raw, "model": expanded_model}
+
+
 def resolve_config(raw: Any) -> ProtoTRIM2Config:
     """Resolve and validate a raw configuration mapping."""
     if not isinstance(raw, dict):
@@ -1526,7 +1474,9 @@ def resolve_config(raw: Any) -> ProtoTRIM2Config:
                     "legacy trainable groups are not supported by six_step_v1: "
                     f"{sorted(old_trainability)}"
                 )
-    config = _dict_to_dataclass(ProtoTRIM2Config, raw)
+    config = _dict_to_dataclass(
+        ProtoTRIM2Config, _expand_shared_encoder(_migrate_removed_options(raw))
+    )
     if not config.training.stages:
         config = _default_single_stage(config)
     return config
@@ -1534,8 +1484,6 @@ def resolve_config(raw: Any) -> ProtoTRIM2Config:
 
 def _default_single_stage(config: ProtoTRIM2Config) -> ProtoTRIM2Config:
     """Provide a backward-compatible single FF stage for Phase 1 configs."""
-    from dataclasses import replace
-
     ff_stage = StageConfig(
         stage_id="ff",
         instance_mask="full",

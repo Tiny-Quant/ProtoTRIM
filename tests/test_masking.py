@@ -6,7 +6,7 @@ import pytest
 import torch
 from torch_geometric.data import Batch, Data
 
-from prototrim2.masking import (
+from prototrim2.model.masking import (
     EdgeMasker,
     EdgeTopologyCache,
     _graph_edge_topology,

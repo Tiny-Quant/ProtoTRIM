@@ -336,7 +336,7 @@ def records_from_payload(payload: dict[str, Any]) -> RunRecords:
 # ---------------------------------------------------------------------------
 
 
-def _role_unique_edges(
+def role_unique_edges(
     output: dict[str, Any], graph_index: int
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Unique-edge probabilities, hard decisions and arc->uid map for one unit."""
@@ -380,7 +380,7 @@ def _build_role_record(
     target_isolated = None
 
     if mask_output is not None and mask_output.get("active"):
-        probabilities, hard, arc_uid = _role_unique_edges(mask_output, index)
+        probabilities, hard, arc_uid = role_unique_edges(mask_output, index)
         arcs = arc_uid
         num_edges = int(probabilities.shape[0])
         if arc_truth is not None:
@@ -520,7 +520,8 @@ def collect_run_records(
                 record_truth = truth.get(graph_id)
                 arc_truth = (
                     np.asarray(record_truth["edge_truth"], dtype=bool)
-                    if record_truth is not None and "edge_truth" in record_truth
+                    if record_truth is not None
+                    and record_truth.get("edge_truth") is not None
                     else None
                 )
                 true_label = int(labels[index])
@@ -613,7 +614,7 @@ def _collect_prototypes(
     bank = getattr(model, "bank", None)
     if bank is None:
         return ()
-    from .similarity.embedding import task_readout
+    from .model.similarity import task_readout
 
     readouts = task_readout(detailed["prototype_view"], model.task).detach().cpu().numpy()
     prototype_mask = detailed["mask_outputs"].get("prototype")
@@ -623,7 +624,7 @@ def _collect_prototypes(
         parent_truth = truth.get(slot.parent_id)
         arc_truth = (
             np.asarray(parent_truth["edge_truth"], dtype=bool)
-            if parent_truth is not None and "edge_truth" in parent_truth
+            if parent_truth is not None and parent_truth.get("edge_truth") is not None
             else None
         )
         records.append(

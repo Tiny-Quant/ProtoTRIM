@@ -1,8 +1,8 @@
 import pytest
 import torch
 
-from prototrim2.similarity.base import ComparisonView
-from prototrim2.similarity.embedding import (
+from prototrim2.model.similarity import ComparisonView
+from prototrim2.model.similarity import (
     COSINE_EPS,
     CosineSimilarity,
     SquaredEuclideanSimilarity,

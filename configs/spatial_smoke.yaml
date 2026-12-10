@@ -1,0 +1,85 @@
+schema_version: 3
+dataset:
+  name: spatial_niche_v4_clean
+  ego_hops: 2
+  split_seed: 0
+  split_policy: section_heldout
+  simulation_v4:
+    num_sections: 12
+    n_side: 24
+    targets_per_scenario: 2
+    min_target_distance: 5
+model:
+  task: node_classification
+  semantics_version: six_step_v1
+  context_encoder:
+    type: gin
+    hidden_dim: 32
+    num_layers: 3
+  prototypes:
+    k_per_class: 2
+    selection:
+      strategy: random
+  feature_selection:
+    enabled: true
+    regularization_weight: 0.1
+optimizer:
+  type: safe_adam
+  learning_rate: 0.01
+training:
+  seed: 0
+  iterations_per_epoch: 1
+  batch_size: 8
+  eval_batch_size: 8
+  device: cpu
+  stages:
+  - stage_id: ff
+    instance_mask: full
+    prototype_mask: full
+    epochs: 1
+    trainable:
+      context_encoder: true
+      predictor: true
+    context_encoder:
+      mode: all
+    context_batch_norm:
+      affine: train
+      stats: train
+    optimizer:
+      learning_rate: 0.01
+  - stage_id: joint
+    instance_mask: learned
+    prototype_mask: learned
+    epochs: 1
+    trainable:
+      rationale_encoder: true
+      instance_masker: true
+      prototype_masker: true
+      feature_selector: true
+      predictor: true
+    rationale_encoder:
+      mode: all
+    rationale_batch_norm:
+      affine: train
+      stats: train
+    objective:
+      instance:
+        retention:
+          type: probability_mass
+          weight:
+            type: constant
+            value: 0.2
+      prototype:
+        retention:
+          type: probability_mass
+          weight:
+            type: constant
+            value: 0.2
+    optimizer:
+      learning_rate: 0.005
+outputs:
+  root: runs
+reporting:
+  enabled: true
+run:
+  purpose: compute_smoke

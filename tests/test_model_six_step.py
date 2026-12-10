@@ -13,9 +13,9 @@ from prototrim2.config import (
     RationaleEncoderConfig,
     SimilarityConfig,
 )
-from prototrim2.model_six_step import ProtoTRIM2
-from prototrim2.selection import GraphCandidate
-from prototrim2.similarity.embedding import task_readout
+from prototrim2.model.core import ProtoTRIM2
+from prototrim2.model.selection import GraphCandidate
+from prototrim2.model.similarity import task_readout
 
 
 def _graph(graph_id: str, label: int, shift: float = 0.0, *, rooted=False) -> Data:
